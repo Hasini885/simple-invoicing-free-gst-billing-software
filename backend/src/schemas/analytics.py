@@ -25,7 +25,7 @@ class MonthlySalesRow(BaseModel):
     taxable_value: float  # what the lines billed ex-GST, after the invoice discount and round-off, less credit notes
     gst_collected: float  # the lines' GST after the invoice discount, less credit notes
     discount_given: float  # derived — see src.services.invoice_discounts
-    average_invoice_value: float
+    average_invoice_value: float  # over the invoices alone, before credit notes
 
 
 class MonthlySalesTotals(BaseModel):
