@@ -72,6 +72,7 @@ def months_between(from_date: date, to_date: date) -> list[tuple[int, int]]:
 @dataclass
 class MonthlyBucket:
     invoice_count: int = 0
+    billed_total: Decimal = Decimal("0")  # invoice totals before credit notes, for the average
     total_sales: Decimal = Decimal("0")
     taxable_value: Decimal = Decimal("0")
     gst_collected: Decimal = Decimal("0")
@@ -259,7 +260,8 @@ def build_monthly_sales_report(
 
     Active credit notes (outward for sales, inward for purchases) reduce taxable
     value, GST and total sales, TCS included, in the month of the *credit note*
-    date. A fully returned invoice nets to zero.
+    date. A fully returned invoice nets to zero. ``billed_total`` leaves the notes
+    out, so the average invoice value is that of the invoices themselves.
     """
     billed_invoices = _billed_invoices(
         db,
@@ -283,7 +285,9 @@ def build_monthly_sales_report(
             # Defensive: the query is already bounded to the range.
             continue
         bucket.invoice_count += 1
-        bucket.total_sales += Decimal(str(invoice.total_amount or 0))
+        invoice_total = Decimal(str(invoice.total_amount or 0))
+        bucket.billed_total += invoice_total
+        bucket.total_sales += invoice_total
         bucket.taxable_value += sum((line.taxable_amount for line in billed.values()), Decimal("0"))
         bucket.gst_collected += sum((line.tax_amount for line in billed.values()), Decimal("0"))
         bucket.discount_given += discounts[invoice.id].total_discount
@@ -309,6 +313,7 @@ def build_monthly_sales_report(
     totals = MonthlyBucket()
     for bucket in buckets.values():
         totals.invoice_count += bucket.invoice_count
+        totals.billed_total += bucket.billed_total
         totals.total_sales += bucket.total_sales
         totals.taxable_value += bucket.taxable_value
         totals.gst_collected += bucket.gst_collected
