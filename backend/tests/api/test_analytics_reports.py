@@ -136,6 +136,36 @@ class TestMonthlySales:
         assert data["totals"]["total_sales"] == sum(r["total_sales"] for r in data["rows"])
         assert data["totals"]["average_invoice_value"] == 118.00
 
+    def test_credit_notes_do_not_change_the_average_invoice_value(self, client):
+        """Issue #1958: the average is over the bills; a return only lowers total sales."""
+        product = _create_product(client, "MON-AVG", "Widget", 100)
+        ledger = _create_ledger(client, "Acme")
+
+        def _bill(quantity, day):
+            return _create_invoice(
+                client, ledger,
+                [{"product_id": product, "quantity": quantity, "unit_price": 100, "gst_rate": 18}],
+                invoice_date=datetime(2026, day[0], day[1], 12, 0),
+            )
+
+        march = _bill(10, (3, 10))
+        _bill(1, (4, 5))
+        _bill(2, (4, 6))
+        march_line = march["items"][0]["id"]
+        _create_note(client, march, {march_line: 5}, credit_note_date=date(2026, 4, 20))  # more than April's bills
+        _create_note(client, march, {march_line: 1}, credit_note_date=date(2026, 5, 2))  # a month with no bills
+
+        params = {"from_date": "2026-03-01", "to_date": "2026-05-31"}
+        data = client.get("/api/analytics/sales-by-month", params=params).json()
+        assert [row["total_sales"] for row in data["rows"]] == [1180.00, -236.00, -118.00]
+        assert [row["average_invoice_value"] for row in data["rows"]] == [1180.00, 177.00, 0.00]
+        assert data["totals"]["total_sales"] == 826.00
+        assert data["totals"]["average_invoice_value"] == 511.33  # 1,534 over 3 bills
+
+        res = client.get("/api/analytics/sales-by-month/csv", params=params)
+        table = [row for row in csv.reader(StringIO(res.content.decode("utf-8-sig"))) if row]
+        assert [row[-1] for row in table] == ["Average Invoice Value", "1180.00", "177.00", "0.00", "511.33"]
+
     def test_discount_given_is_derived(self, client):
         product = _create_product(client, "MON-4", "Widget", 100)
         ledger = _create_ledger(client, "Acme")
